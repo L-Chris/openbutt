@@ -19,7 +19,7 @@ A 3D stress-relief web game: wave a fan to slap a jiggly 3D butt, with real soft
 
 ```bash
 npm install
-npm run dev      # http://localhost:3000
+npm run dev      # http://localhost:3333
 ```
 
 ## 🏗️ 构建 / Build

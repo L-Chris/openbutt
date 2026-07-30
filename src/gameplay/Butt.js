@@ -152,8 +152,13 @@ export class Butt {
       roughness: BUTT_CONFIG.SKIN_ROUGHNESS,
       metalness: BUTT_CONFIG.SKIN_METALNESS,
     });
-    // Inject per-vertex blush tint (reddens where slapped)
+    // Inject per-vertex blush: reddens the diffuse AND adds emissive glow so
+    // slapped areas read as hot/red regardless of lighting. A uniform uFlash
+    // drives a whole-butt red flash on impact.
     this.material.onBeforeCompile = (shader) => {
+      shader.uniforms.uFlash = { value: 0 };
+      this._shader = shader;
+
       shader.vertexShader = shader.vertexShader.replace(
         '#include <common>',
         `#include <common>
@@ -168,12 +173,21 @@ export class Butt {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
         `#include <common>
-         varying float vBlush;`,
+         varying float vBlush;
+         uniform float uFlash;`,
       );
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.35, 0.3), vBlush * 0.55);`,
+         float blushAmt = clamp(vBlush + uFlash, 0.0, 1.0);
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.28, 0.24), blushAmt * 0.7);`,
+      );
+      // Add emissive red so the slap glow is visible even in shadow
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+         float blushGlow = clamp(vBlush * 1.1 + uFlash * 0.8, 0.0, 1.0);
+         totalEmissiveRadiance += vec3(0.9, 0.12, 0.1) * blushGlow;`,
       );
     };
 
@@ -205,16 +219,19 @@ export class Butt {
 
   /**
    * Inject a slap impulse at a world-space point.
-   * force ∈ [0..1].
+   * force ∈ [0..1]. chargeMult >= 1 amplifies everything.
    */
-  applyHit(worldPoint, force = 0.5, normal = null) {
+  applyHit(worldPoint, force = 0.5, normal = null, chargeMult = 1) {
     const local = this.group.worldToLocal(worldPoint.clone());
     const pos = this._basePositions;
     const count = pos.length / 3;
-    const impulse = BUTT_CONFIG.HIT_IMPULSE * (0.5 + force * 0.8)
+    const cm = Math.min(3.2, Math.max(1, chargeMult));
+    const impulse = BUTT_CONFIG.HIT_IMPULSE * (0.5 + force * 0.8) * cm
       * (1 + (Math.random() - 0.5) * BUTT_CONFIG.HIT_IMPULSE_VARIANCE);
 
-    const sigma2 = 2 * 0.35 * 0.35; // impact radius falloff
+    // Bigger charge = wider impact area
+    const radius = BUTT_CONFIG.IMPACT_RADIUS * (0.8 + cm * 0.25);
+    const sigma2 = 2 * radius * radius;
 
     for (let i = 0; i < count; i++) {
       const dx = pos[i * 3] - local.x;
@@ -234,13 +251,17 @@ export class Butt {
       this._vel[i * 3 + 1] += ny * impulse * w + impulse * w * 0.15;
       this._vel[i * 3 + 2] += nz * impulse * w;
 
-      // Blush builds up where slapped, fades over time
-      this._blush[i] = Math.min(1, this._blush[i] + w * (0.3 + force * 0.5));
+      // Blush builds up where slapped (stronger with charge), fades over time
+      this._blush[i] = Math.min(1, this._blush[i]
+        + w * BUTT_CONFIG.BLUSH_STRENGTH * (0.4 + force * 0.6) * (0.6 + cm * 0.4));
     }
     this.geometry.attributes.aBlush.needsUpdate = true;
 
-    // Whole-group squash & reactivity
-    this._squash = Math.min(0.35, (this._squash || 0) + 0.08 + force * 0.14);
+    // Whole-butt red flash on impact (decays in update)
+    this._flash = Math.min(1, (this._flash || 0) + (0.4 + force * 0.6) * (0.6 + cm * 0.4));
+
+    // Whole-group squash & reactivity — charged slaps squash harder
+    this._squash = Math.min(0.55, (this._squash || 0) + (0.08 + force * 0.14) * (0.7 + cm * 0.5));
 
     eventBus.emit(Events.BUTT_JIGGLE, { force });
   }
@@ -322,11 +343,18 @@ export class Butt {
     let blushDirty = false;
     for (let i = 0; i < count; i++) {
       if (this._blush[i] > 0.001) {
-        this._blush[i] = Math.max(0, this._blush[i] - dt * 0.12);
+        this._blush[i] = Math.max(0, this._blush[i] - dt * BUTT_CONFIG.BLUSH_FADE);
         blushDirty = true;
       }
     }
     if (blushDirty) this.geometry.attributes.aBlush.needsUpdate = true;
+
+    // Whole-butt red flash decays quickly after impact
+    if (this._flash > 0.001) {
+      this._flash *= Math.exp(-5 * dt);
+      if (this._flash < 0.001) this._flash = 0;
+    }
+    if (this._shader) this._shader.uniforms.uFlash.value = this._flash || 0;
   }
 
   dispose() {

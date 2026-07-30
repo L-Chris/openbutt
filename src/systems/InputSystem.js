@@ -13,6 +13,7 @@ export class InputSystem {
     // Current pointer NDC
     this._ndc = new THREE.Vector2(0, 0);
     this._hasInput = false;
+    this.pointerDown = false;   // left button held (drives charge)
 
     // World-space target & smoothed position (start on the play plane)
     this.targetPos = new THREE.Vector3(0, 1.0, FAN_CONFIG.POSITION_Z);
@@ -32,7 +33,16 @@ export class InputSystem {
     el.style.touchAction = 'none';
 
     el.addEventListener('pointermove', (e) => this._onPointer(e));
-    el.addEventListener('pointerdown', (e) => this._onPointer(e));
+    el.addEventListener('pointerdown', (e) => {
+      this._onPointer(e);
+      if (e.button === 0 || e.pointerType === 'touch') this.pointerDown = true;
+    });
+    // Release anywhere (window) so the charge ends even if the pointer
+    // leaves the canvas while held.
+    window.addEventListener('pointerup', (e) => {
+      if (e.button === 0 || e.pointerType === 'touch') this.pointerDown = false;
+    });
+    window.addEventListener('pointercancel', () => { this.pointerDown = false; });
   }
 
   _onPointer(e) {

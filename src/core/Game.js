@@ -10,6 +10,8 @@ import { InputSystem } from '../systems/InputSystem.js';
 import { AudioSystem } from '../systems/AudioSystem.js';
 import { PhysicsSystem } from '../systems/PhysicsSystem.js';
 import { ParticleSystem } from '../systems/ParticleSystem.js';
+import { FireParticleSystem } from '../systems/FireParticleSystem.js';
+import { ChargeSystem } from '../systems/ChargeSystem.js';
 import { Butt } from '../gameplay/Butt.js';
 import { Fan } from '../gameplay/Fan.js';
 import { LevelBuilder } from '../level/LevelBuilder.js';
@@ -56,6 +58,8 @@ export class Game {
     this.audio = new AudioSystem();
     this.physics = new PhysicsSystem();
     this.particles = new ParticleSystem(this.scene);
+    this.fire = new FireParticleSystem(this.scene);
+    this.charge = new ChargeSystem(this.audio, this.fire);
 
     // --- World ---
     this.level = new LevelBuilder(this.scene);
@@ -80,11 +84,13 @@ export class Game {
 
   _bindEvents() {
     eventBus.on(Events.BUTT_HIT, (hit) => {
-      // Deform the butt, burst particles, play slap, shake camera
-      this.butt.applyHit(hit.point, hit.force, hit.normal);
-      this.particles.emitBurst(hit.point, hit.force);
-      this.audio.playSlap(hit.force);
-      this._cameraShake = Math.min(0.25, 0.05 + hit.force * 0.12);
+      const cm = hit.chargeMult || 1;
+      // Deform the butt, burst particles, play slap, shake camera.
+      // Charged slaps amplify every effect.
+      this.butt.applyHit(hit.point, hit.force, hit.normal, cm);
+      this.particles.emitBurst(hit.point, hit.force, cm);
+      this.audio.playSlap(hit.force, cm);
+      this._cameraShake = Math.min(0.5, (0.05 + hit.force * 0.12) * (0.7 + cm * 0.5));
     });
 
     eventBus.on(Events.AUDIO_PLAY_COMBO, (stage) => {
@@ -102,9 +108,15 @@ export class Game {
     const t = this.clock.elapsedTime;
 
     this.input.update(dt);
+
+    // Charge (蓄力): hold left button to power up. Fire + audio driven here.
+    this.charge.update(dt, this.input.pointerDown, this.fan.getHitPosition(), this.camera);
+    this.fire.update(dt, this.camera);
+
     this.fan.update(dt, this.input);
     this.physics.update(dt);
-    this.physics.checkFanButt(this.fan, this.butt);
+    // Pass the charge system; its multiplier is consumed only if a slap lands.
+    this.physics.checkFanButt(this.fan, this.butt, this.charge);
     this.butt.update(dt, t);
     this.particles.update(dt);
     this.level.update(dt, t);

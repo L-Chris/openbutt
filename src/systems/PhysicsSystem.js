@@ -5,7 +5,6 @@
 import * as THREE from 'three';
 import { BUTT_CONFIG, COLLISION, FAN_CONFIG } from '../core/Constants.js';
 import { eventBus, Events } from '../core/EventBus.js';
-import { gameState } from '../core/GameState.js';
 
 export class PhysicsSystem {
   constructor() {
@@ -22,10 +21,9 @@ export class PhysicsSystem {
 
   /**
    * Called every frame. Detects when the moving fan strikes the butt.
-   * A slap registers only when the fan is moving fast enough toward
-   * the butt (velocity-based, feels physical) and cooldown has elapsed.
+   * charge: ChargeSystem — its multiplier is consumed only on a real hit.
    */
-  checkFanButt(fan, butt) {
+  checkFanButt(fan, butt, charge = null) {
     if (this._slapCooldown > 0) return;
 
     const fanPos = fan.getHitPosition();
@@ -43,13 +41,25 @@ export class PhysicsSystem {
     if (approachSpeed < FAN_CONFIG.SLAP_THRESHOLD * 60) return;
 
     // Contact point: on the butt surface, facing the fan
-    this._hitPoint.copy(this._buttCenter).addScaledVector(this._normal, BUTT_CONFIG.CHEEK_RADIUS * 0.95);
+    const surfaceDist = BUTT_CONFIG.CHEEK_RADIUS * 0.95;
+    this._hitPoint.copy(this._buttCenter).addScaledVector(this._normal, surfaceDist);
 
-    // Force scales with approach speed, normalized to ~0..1
-    const force = Math.min(1, approachSpeed / 14);
+    // Consume the stored charge on this hit — one slap spends it, then it's
+    // cleared back to 1x (the player must charge again for the next bonus).
+    const chargeMult = charge ? charge.consume() : 1;
 
-    // Trigger the slap animation on the fan itself
-    fan.triggerSlap();
+    // Base force from approach speed, boosted by charge
+    const baseForce = Math.min(1, approachSpeed / 14);
+    const force = Math.min(1, baseForce * (0.5 + chargeMult * 0.5));
+
+    // --- Anti-clipping: clamp the lunge so the fan stops at the surface ---
+    // The fan may travel at most (current distance to surface - gap).
+    const distToSurface = Math.max(0, dist - surfaceDist);
+    const maxLunge = Math.max(0.05, distToSurface - FAN_CONFIG.SLAP_SURFACE_GAP);
+
+    // Lunge direction: from fan toward the butt (opposite of _normal)
+    const lungeDir = this._normal.clone().negate();
+    fan.triggerSlap(lungeDir, chargeMult, maxLunge);
 
     this._slapCooldown = FAN_CONFIG.SLAP_COOLDOWN;
 
@@ -57,6 +67,7 @@ export class PhysicsSystem {
       point: this._hitPoint.clone(),
       normal: this._normal.clone(),
       force,
+      chargeMult,
     });
   }
 

@@ -11,6 +11,12 @@ export const Events = {
   FAN_MOVE: 'fan:move',
   FAN_SLAP: 'fan:slap',
 
+  // Charge (蓄力)
+  CHARGE_START: 'charge:start',
+  CHARGE_UPDATE: 'charge:update',   // payload: { level } 0..1
+  CHARGE_RELEASE: 'charge:release', // payload: { level }
+  CHARGE_CANCEL: 'charge:cancel',
+
   // Butt
   BUTT_HIT: 'butt:hit',
   BUTT_JIGGLE: 'butt:jiggle',

@@ -42,8 +42,9 @@ export class ParticleSystem {
    * Burst particles outward from the hit point.
    * force ∈ [0..1] scales count and speed.
    */
-  emitBurst(point, force = 0.5) {
-    const count = Math.floor(PARTICLES.COUNT_PER_HIT * (0.5 + force * 0.8));
+  emitBurst(point, force = 0.5, chargeMult = 1) {
+    const cm = Math.min(3.2, Math.max(1, chargeMult));
+    const count = Math.floor(PARTICLES.COUNT_PER_HIT * (0.5 + force * 0.8) * (0.7 + cm * 0.5));
 
     for (let i = 0; i < count; i++) {
       const p = this._pool.pop();
@@ -58,7 +59,8 @@ export class ParticleSystem {
       // Outward hemisphere away from butt center (roughly +z and lateral)
       const angle = Math.random() * Math.PI * 2;
       const up = 0.4 + Math.random() * 0.9;
-      const speed = PARTICLES.SPEED * (0.4 + force * 0.8) * (0.6 + Math.random() * 0.6);
+      const speed = PARTICLES.SPEED * (0.4 + force * 0.8) * (0.6 + Math.random() * 0.6)
+        * (0.7 + cm * 0.4);
       p.vel.set(
         Math.cos(angle) * speed * 0.7,
         up * speed,
@@ -72,7 +74,7 @@ export class ParticleSystem {
       const color = PARTICLES.COLORS[Math.floor(Math.random() * PARTICLES.COLORS.length)];
       p.mesh.material.color.setHex(color);
       p.mesh.material.opacity = 1;
-      p.mesh.scale.setScalar(0.6 + Math.random() * 0.8);
+      p.mesh.scale.setScalar((0.6 + Math.random() * 0.8) * (0.8 + cm * 0.3));
 
       this._active.push(p);
     }
